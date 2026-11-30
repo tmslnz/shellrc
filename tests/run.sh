@@ -243,6 +243,14 @@ test_command_detection() {
 	if _shellrc_command; then fail "no argument should be an error"; fi
 }
 
+test_as_root_uses_sudo_only_when_not_root() {
+	sudo() { echo "sudo $*"; }
+	id() { echo 501; }
+	assert_eq "sudo echo hi" "$(_shellrc_as_root echo hi)" "non-root goes through sudo"
+	id() { echo 0; }
+	assert_eq "hi" "$(_shellrc_as_root echo hi)" "root runs the command directly"
+}
+
 test_command_has_option() {
 	mkdir "$HOME/fakebin"
 	printf '#!/bin/sh\necho "usage: fakecmd [--colour]"\n' >"$HOME/fakebin/fakecmd"
