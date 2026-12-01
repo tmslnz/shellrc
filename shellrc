@@ -62,6 +62,7 @@ main() {
 		configure_perlbrew
 		configure_sdkman
 		configure_mise
+		configure_go
 		configure_pyenv
 		configure_uv
 		configure_python
@@ -765,7 +766,6 @@ configure_PATH() {
 	_shellrc_append_PATH "/cygdrive/c/ProgramData/scoop/apps/cygwin/current/"
 	# Extra
 	_shellrc_append_PATH "$HOME/.cargo/bin"
-	_shellrc_append_PATH "$HOME/go/bin"
 	_shellrc_append_PATH "$HOME/bin/automysqlbackup-v3.0_rc6"
 	_shellrc_append_PATH "$HOME/.bun"
 	_shellrc_restore_options
@@ -1062,6 +1062,33 @@ configure_mise() {
 		_shellrc_prepend_PATH "${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims"
 	fi
 	_shellrc_restore_options
+}
+
+configure_go() {
+	# https://go.dev/wiki/GOPATH
+	_shellrc_command go || return 0
+	_shellrc_debug_echo "configure_go()"
+	# Keep Go out of ~/go: data in XDG_DATA_HOME, downloads in XDG_CACHE_HOME
+	GODIR="${XDG_DATA_HOME:-$HOME/.local/share}/go"
+	# Go reads its env file from os.UserConfigDir(), which ignores XDG on macOS
+	if _shellrc_is_darwin; then
+		GOENVFILE="${GOENV:-$HOME/Library/Application Support/go/env}"
+	else
+		GOENVFILE="${GOENV:-${XDG_CONFIG_HOME:-$HOME/.config}/go/env}"
+	fi
+	# go env -w reaches every Go process (editors, gopls), not only shells.
+	# Write it once; stderr stays visible so a conflicting exported GOPATH shows.
+	if test "$GOENVFILE" != off && ! grep -qs '^GOPATH=' "$GOENVFILE"; then
+		go env -w \
+			GOPATH="$GODIR" \
+			GOBIN="$GODIR/bin" \
+			GOMODCACHE="${XDG_CACHE_HOME:-$HOME/.cache}/go/mod" ||
+			true
+	fi
+	# Create GOBIN now so it is on PATH before the first go install
+	mkdir -p "$GODIR/bin" 2>/dev/null || true
+	_shellrc_append_PATH "$GODIR/bin"
+	unset GODIR GOENVFILE
 }
 
 configure_pyenv() {
@@ -2010,9 +2037,9 @@ configure_docker_compose() {
 	DOCKER_COMPOSE_BIN=$(command -v docker-compose)
 	if "$DOCKER_COMPOSE_BIN" docker-cli-plugin-metadata >/dev/null 2>&1; then
 		# -f replaces a dangling link left behind by an uninstalled plugin
-		mkdir -p "$DOCKER_PLUGIN_DIR" &&
-			ln -sf "$DOCKER_COMPOSE_BIN" "$DOCKER_PLUGIN_DIR/docker-compose" ||
-			true
+		if mkdir -p "$DOCKER_PLUGIN_DIR"; then
+			ln -sf "$DOCKER_COMPOSE_BIN" "$DOCKER_PLUGIN_DIR/docker-compose" || true
+		fi
 	fi
 	unset DOCKER_PLUGIN_DIR DOCKER_COMPOSE_BIN
 }

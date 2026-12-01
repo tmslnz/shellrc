@@ -291,6 +291,52 @@ test_docker_compose_is_linked_as_cli_plugin() {
 	return 0
 }
 
+test_go_moves_gopath_out_of_home_once() {
+	mkdir "$HOME/fakebin"
+	# Stub go: log each call and write go env -w pairs to the env file
+	cat >"$HOME/fakebin/go" <<-'STUB'
+		#!/bin/sh
+		echo "$*" >>"$HOME/go.log"
+		test "$1 $2" = "env -w" || exit 0
+		shift 2
+		f=${GOENV:-$HOME/.config/go/env}
+		mkdir -p "$(dirname "$f")"
+		printf '%s\n' "$@" >>"$f"
+		echo "go: warning: stub" >&2
+	STUB
+	printf '#!/bin/sh\necho Linux\n' >"$HOME/fakebin/uname"
+	chmod +x "$HOME/fakebin/go" "$HOME/fakebin/uname"
+	PATH="$HOME/fakebin:$PATH"
+	unset GOENV GOPATH GOBIN GOMODCACHE
+	err=$(configure_go 2>&1 >/dev/null)
+	assert_contains "$err" "go: warning: stub" "stderr of go env -w is visible"
+	configure_go
+	assert_eq "env -w GOPATH=$HOME/.local/share/go GOBIN=$HOME/.local/share/go/bin GOMODCACHE=$HOME/.cache/go/mod" \
+		"$(cat "$HOME/go.log")" "one go env -w call across two runs"
+	assert_contains ":$PATH:" ":$HOME/.local/share/go/bin:" "GOBIN on PATH"
+	test -e "$HOME/go" && fail "\$HOME/go was created"
+	# XDG directories are honoured; macOS keeps the env file in Library
+	printf '#!/bin/sh\necho Darwin\n' >"$HOME/fakebin/uname"
+	XDG_DATA_HOME=$HOME/data
+	XDG_CACHE_HOME=$HOME/cache
+	XDG_CONFIG_HOME=$HOME/config
+	GOENV=$HOME/Library/Application\ Support/go/env
+	export GOENV
+	: >"$HOME/go.log"
+	configure_go 2>/dev/null
+	assert_eq "env -w GOPATH=$HOME/data/go GOBIN=$HOME/data/go/bin GOMODCACHE=$HOME/cache/go/mod" \
+		"$(cat "$HOME/go.log")" "XDG directories"
+	unset GOENV
+	: >"$HOME/go.log"
+	configure_go
+	assert_eq "" "$(cat "$HOME/go.log")" "macOS env file read from Library"
+	# GOENV=off disables the env file: do not call go env -w on every start
+	GOENV=off
+	export GOENV
+	configure_go
+	assert_eq "" "$(cat "$HOME/go.log")" "GOENV=off"
+}
+
 test_shellrc_dispatcher() {
 	assert_contains "$(shellrc help)" "shellrc update" help
 	case "$(shellrc version)" in
