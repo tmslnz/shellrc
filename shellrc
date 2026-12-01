@@ -355,6 +355,16 @@ _shellrc_command() {
 	esac
 }
 
+# Run a command as root: directly when already root, otherwise through sudo.
+# Shell functions do not survive sudo, so pass binaries only.
+_shellrc_as_root() {
+	if test "$(id -u 2>/dev/null)" -eq 0; then
+		"$@"
+	else
+		sudo "$@"
+	fi
+}
+
 _shellrc_is_darwin() {
 	uname | awk '!/[Dd]arwin/{exit 1}'
 }
@@ -2261,11 +2271,6 @@ make_utility_functions() {
 	}
 
 	_shellrc_command nebula && configure_nebula() {
-		if test "$(id -u 2>/dev/null)" -ne 0; then
-			echo "Please re-run this command using:"
-			echo "$ sudosudo configure_nebula"
-			return 1
-		fi
 		PREFIX=''
 		_shellrc_maybe_set_PM_PREFIX
 		for loc in "$HOME/.config" "$HOME/.local" "$HOME/local" "$PM_PREFIX/etc"; do
@@ -2349,11 +2354,6 @@ make_utility_functions() {
 
 	_shellrc_command dnsmasq && configure_dnsmasq() {
 		_shellrc_todo && return
-		if test "$(id -u 2>/dev/null)" -ne 0; then
-			echo "Please re-run this command using:"
-			echo "$ sudosudo configure_dnsmasq"
-			return 1
-		fi
 		CONFIGFILE=/etc/dnsmasq.conf
 		{ CONFIG=$(cat); } <<-EOF
 			# BEGIN_SHELLRC
@@ -2375,16 +2375,23 @@ make_utility_functions() {
 			address=/.dev/127.0.0.1
 			# END_SHELLRC
 		EOF
-		_shellrc_upsert_section "$CONFIG" "$CONFIGFILE" prepend
-		unset CONFIG CONFIGFILE
+		if test -w "$CONFIGFILE" || { ! test -e "$CONFIGFILE" && test -w "$(dirname "$CONFIGFILE")"; }; then
+			_shellrc_upsert_section "$CONFIG" "$CONFIGFILE" prepend
+			RC=$?
+		else
+			# Build the new file as the user, then install it as root
+			TEMPFILE=$(mktemp) || return 1
+			cat "$CONFIGFILE" >"$TEMPFILE" 2>/dev/null || :
+			_shellrc_upsert_section "$CONFIG" "$TEMPFILE" prepend &&
+				_shellrc_as_root cp "$TEMPFILE" "$CONFIGFILE"
+			RC=$?
+			rm -f "$TEMPFILE"
+		fi
+		unset CONFIG CONFIGFILE TEMPFILE
+		return "$RC"
 	}
 
 	_shellrc_is_darwin && cleanup_macos() {
-		if test "$(id -u 2>/dev/null)" -ne 0; then
-			echo "Please re-run this command using:"
-			echo "$ sudosudo cleanup_macos"
-			return 1
-		fi
 		## XCode and CLI Tools
 		##
 		## https://developer.apple.com/library/archive/technotes/tn2339/_index.html
@@ -2405,10 +2412,10 @@ make_utility_functions() {
 		/usr/bin/xcodebuild -version
 
 		# Install CLI Tools
-		sudo rm -rf /Library/Developer/CommandLineTools
-		sudo xcodebuild -license accept
-		sudo xcode-select --install
-		sudo xcode-select --reset
+		_shellrc_as_root rm -rf /Library/Developer/CommandLineTools
+		_shellrc_as_root xcodebuild -license accept
+		_shellrc_as_root xcode-select --install
+		_shellrc_as_root xcode-select --reset
 
 		# # Sparkle framework leftovers
 		# find "$HOME" -maxdepth 10 -type d -name ".Sparkle"
@@ -2419,21 +2426,9 @@ make_utility_functions() {
 	}
 
 	_shellrc_is_darwin && configure_macos() {
-		if test "$(id -u 2>/dev/null)" -ne 0; then
-			echo "Please re-run this command using:"
-			echo "$ sudosudo configure_macos"
-			return 1
-		fi
 		_shellrc_is_darwin || return 0
 		# OG:
 		# https://github.com/mathiasbynens/dotfiles/blob/main/.macos
-
-		# Keep-alive: update existing `sudo` time stamp until finished
-		while true; do
-			sudo -n true
-			sleep 60
-			kill -0 "$$" || exit
-		done 2>/dev/null &
 
 		mkdir -p ~/Library/Fonts
 
@@ -2518,11 +2513,6 @@ make_utility_functions() {
 
 	_shellrc_is_darwin && configure_macos_substitutions() {
 		_shellrc_todo && return
-		if test "$(id -u 2>/dev/null)" -ne 0; then
-			echo "Please re-run this command using:"
-			echo "$ sudosudo configure_macos_substitutions"
-			return 1
-		fi
 		# https://apple.stackexchange.com/a/465487
 		{ CONFIG=$(cat); } <<-EOF
 			delete :NSUserDictionaryReplacementItems
@@ -2595,11 +2585,6 @@ make_utility_functions() {
 		# zola
 	}
 	true
-}
-
-sudosudo() {
-	_shellrc_todo
-	sudo bash -ic ". $HOME/.shellrc; \"\$@\"" -- "$@"
 }
 
 main
