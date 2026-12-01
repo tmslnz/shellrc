@@ -2027,9 +2027,9 @@ configure_docker_compose() {
 	DOCKER_COMPOSE_BIN=$(command -v docker-compose)
 	if "$DOCKER_COMPOSE_BIN" docker-cli-plugin-metadata >/dev/null 2>&1; then
 		# -f replaces a dangling link left behind by an uninstalled plugin
-		mkdir -p "$DOCKER_PLUGIN_DIR" &&
-			ln -sf "$DOCKER_COMPOSE_BIN" "$DOCKER_PLUGIN_DIR/docker-compose" ||
-			true
+		if mkdir -p "$DOCKER_PLUGIN_DIR"; then
+			ln -sf "$DOCKER_COMPOSE_BIN" "$DOCKER_PLUGIN_DIR/docker-compose" || true
+		fi
 	fi
 	unset DOCKER_PLUGIN_DIR DOCKER_COMPOSE_BIN
 }
